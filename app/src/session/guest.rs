@@ -66,9 +66,13 @@ async fn follow_room(
             Err(NetError::Lookup(_)) if host.is_none() => {
                 return Err(format!("No table found with code {code}."));
             }
-            Err(_) => LinkEnd::Lost,
+            Err(error) => {
+                controller.notice.set(Some(error.to_string()));
+                LinkEnd::Lost
+            }
             Ok(link) => {
                 host = Some(link.host);
+                controller.notice.set(None);
                 state.connected();
                 follow(controller, intents, &mut state, link).await?
             }

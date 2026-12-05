@@ -7,19 +7,10 @@ use common::*;
 #[test]
 fn oh_well_cards_per_round_schedule() {
     let cases: [(usize, Vec<usize>); 5] = [
-        (
-            3,
-            vec![10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-        ),
-        (
-            4,
-            vec![10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-        ),
-        (
-            5,
-            vec![10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-        ),
-        (6, vec![8, 7, 6, 5, 4, 3, 2, 1, 2, 3, 4, 5, 6, 7, 8]),
+        (3, vec![7, 6, 5, 4, 3, 2, 1, 2, 3, 4, 5, 6, 7]),
+        (4, vec![7, 6, 5, 4, 3, 2, 1, 2, 3, 4, 5, 6, 7]),
+        (5, vec![7, 6, 5, 4, 3, 2, 1, 2, 3, 4, 5, 6, 7]),
+        (6, vec![7, 6, 5, 4, 3, 2, 1, 2, 3, 4, 5, 6, 7]),
         (7, vec![7, 6, 5, 4, 3, 2, 1, 2, 3, 4, 5, 6, 7]),
     ];
     for (seats, expected) in cases {
@@ -81,8 +72,8 @@ fn bid_validation_and_turn_order() {
         Err(Rejection::NotYourTurn)
     );
     assert_eq!(
-        table.apply(actor, Action::Bid(11)),
-        Err(Rejection::BidOutOfRange { max: 10 })
+        table.apply(actor, Action::Bid(8)),
+        Err(Rejection::BidOutOfRange { max: 7 })
     );
     let card = table.view(actor).hand[0];
     assert_eq!(

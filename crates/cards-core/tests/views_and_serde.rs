@@ -60,12 +60,12 @@ fn view_fields_describe_round_state() {
     let view = table.view(Seat(2));
     assert_eq!(view.dealer, Seat(0));
     assert_eq!(view.first_actor, Seat(1));
-    assert_eq!(view.hand_sizes, vec![10; 5]);
+    assert_eq!(view.hand_sizes, vec![7; 5]);
     assert_eq!(view.trump_suit, view.trump_card.map(|c| c.suit));
     assert!(view.playable_cards.is_empty());
     assert!(view.legal_bids.is_empty());
     let actor_view = table.view(Seat(1));
-    assert_eq!(actor_view.legal_bids.len(), 11);
+    assert_eq!(actor_view.legal_bids.len(), 8);
     let trump = actor_view.trump_suit.unwrap();
     let first_non_trump = actor_view.hand.iter().position(|c| c.suit != trump);
     let last_trump = actor_view.hand.iter().rposition(|c| c.suit == trump);

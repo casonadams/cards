@@ -5,26 +5,19 @@ use crate::rng::Rng;
 pub const EXACT_BID_BONUS: i32 = 10;
 pub const RULES_TEXT: &str = "Predict exact tricks. Exact bid = +10 bonus + 1 pt per trick; missed bid = 0 pts. Must follow led suit if able; trump beats led suit.";
 
-pub fn max_cards(seats: usize) -> usize {
-    match seats {
-        3..=5 => 10,
-        6 => 8,
-        _ => 7,
-    }
-}
+const MAX_CARDS: usize = 7;
 
-pub fn total_rounds(seats: usize) -> usize {
-    max_cards(seats) * 2 - 1
+pub fn total_rounds(_seats: usize) -> usize {
+    MAX_CARDS * 2 - 1
 }
 
 pub fn cards_for_round(round: usize, seats: usize) -> usize {
-    let max = max_cards(seats);
-    if round < max {
-        max - round
+    if round < MAX_CARDS {
+        MAX_CARDS - round
     } else if round < total_rounds(seats) {
-        round - max + 2
+        round - MAX_CARDS + 2
     } else {
-        max
+        MAX_CARDS
     }
 }
 

@@ -13,7 +13,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const MESSAGE_LIMIT: usize = 64;
 
 enum LinkEnd {
-    Lost,
+    Lost(Option<NetError>),
     Left,
     Ended,
 }
@@ -66,10 +66,7 @@ async fn follow_room(
             Err(NetError::Lookup(_)) if host.is_none() => {
                 return Err(format!("No table found with code {code}."));
             }
-            Err(error) => {
-                controller.notice.set(Some(error.to_string()));
-                LinkEnd::Lost
-            }
+            Err(error) => LinkEnd::Lost(Some(error)),
             Ok(link) => {
                 host = Some(link.host);
                 controller.notice.set(None);
@@ -83,8 +80,8 @@ async fn follow_room(
                 until_leave(intents).await;
                 return Ok(());
             }
-            LinkEnd::Lost => {
-                if wait_to_retry(controller, intents, &mut state).await? {
+            LinkEnd::Lost(error) => {
+                if wait_to_retry(controller, intents, &mut state, error).await? {
                     return Ok(());
                 }
             }
@@ -116,13 +113,14 @@ async fn wait_to_retry(
     controller: Controller,
     intents: &Receiver<Intent>,
     state: &mut GuestState,
+    error: Option<NetError>,
 ) -> Result<bool, String> {
     let jitter = identity::random_u64().map_err(|e| e.to_string())? as f64 / u64::MAX as f64;
     let Some(delay) = state.connection_lost(jitter) else {
         until_leave(intents).await;
         return Ok(true);
     };
-    show(controller, state);
+    show(controller, state, error.map(|e| e.to_string()));
     let left = n0_future::future::race(
         async {
             until_leave(intents).await;
@@ -163,14 +161,18 @@ async fn follow(
                 return Ok(LinkEnd::Left);
             }
             Step::Intent(Some(Intent::Room(Command::Act(action)))) => {
-                if sender.send(&ToHost::Act(action)).await.is_err() {
-                    break LinkEnd::Lost;
+                if let Err(error) = sender.send(&ToHost::Act(action)).await {
+                    break LinkEnd::Lost(Some(error));
                 }
             }
             Step::Intent(Some(_)) => {}
             Step::Message(Some(Ok(message))) => {
                 state.receive(message);
-                show(controller, state);
+                show(
+                    controller,
+                    state,
+                    state.rejection().map(crate::ui::text::rejection),
+                );
                 if !state.should_reconnect() {
                     break LinkEnd::Ended;
                 }
@@ -181,7 +183,8 @@ async fn follow(
                     "The host sent a message this version cannot read ({e:?}). Reload to update."
                 ));
             }
-            Step::Message(Some(Err(_)) | None) => break LinkEnd::Lost,
+            Step::Message(Some(Err(error))) => break LinkEnd::Lost(Some(error)),
+            Step::Message(None) => break LinkEnd::Lost(None),
         }
     };
     reader.cancel();
@@ -201,19 +204,19 @@ async fn read_all(
     }
 }
 
-fn show(controller: Controller, state: &GuestState) {
+fn show(controller: Controller, state: &GuestState, notice: Option<String>) {
+    let snapshot = state.snapshot();
     let status = match state.link() {
         Link::Connecting => Status::Connecting,
         Link::Connected => Status::Online,
+        Link::HostAway { attempt } if snapshot.is_none() => Status::RetryingJoin { attempt },
         Link::HostAway { attempt } => Status::HostAway { attempt },
         Link::Refused(refusal) => Status::Refused(refusal),
         Link::Closed => Status::Closed,
     };
     batch(|| {
         controller.status.set(status);
-        controller.snapshot.set(state.snapshot().cloned());
-        controller
-            .notice
-            .set(state.rejection().map(crate::ui::text::rejection));
+        controller.snapshot.set(snapshot.cloned());
+        controller.notice.set(notice);
     });
 }

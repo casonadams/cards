@@ -33,6 +33,9 @@ pub fn status(status: &Status) -> Option<String> {
     match status {
         Status::Idle | Status::Online => None,
         Status::Connecting => Some("Connecting...".into()),
+        Status::RetryingJoin { attempt } => Some(format!(
+            "Could not join the table yet. Retrying (attempt {attempt})..."
+        )),
         Status::HostAway { attempt } => Some(format!(
             "The host is away. The game is paused until they return (retry {attempt})."
         )),

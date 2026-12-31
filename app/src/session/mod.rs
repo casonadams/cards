@@ -10,6 +10,7 @@ use nsh_core::prelude::*;
 pub enum Status {
     Idle,
     Connecting,
+    RetryingJoin { attempt: u32 },
     Online,
     HostAway { attempt: u32 },
     Refused(Refusal),

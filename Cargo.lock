@@ -493,6 +493,7 @@ dependencies = [
  "nsh-engine",
  "nsh-testing",
  "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

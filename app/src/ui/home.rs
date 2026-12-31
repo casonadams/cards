@@ -75,6 +75,7 @@ pub fn screen(controller: Controller) -> impl IntoElement {
                     .on_change(move |t: &str| name.set(t.to_owned()))
                     .placeholder("First and last name")
                     .max_length(NAME_INPUT_LIMIT)
+                    .text_size(px(16.0))
                     .px_3()
                     .py_2()
                     .rounded_lg()

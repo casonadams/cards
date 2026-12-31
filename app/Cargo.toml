@@ -28,6 +28,10 @@ n0-future = "0.3"
 getrandom = "0.4"
 serde_json = "1"
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# nsh generates a separate lockfile; its runtime must match the CLI in mise.toml.
+wasm-bindgen = "=0.2.130"
+
 [dev-dependencies]
 nsh-engine = "0.6.1"
 nsh-testing = "0.6.1"

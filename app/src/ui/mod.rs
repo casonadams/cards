@@ -52,6 +52,7 @@ fn waiting(controller: Controller) -> impl IntoElement {
         .gap_4()
         .p_6()
         .child(text(message).text_center().text_color(muted))
+        .child(home::notice(controller))
         .child(button(
             "Leave",
             false,

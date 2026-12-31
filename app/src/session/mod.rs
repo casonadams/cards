@@ -1,5 +1,7 @@
 mod guest;
 mod host;
+#[cfg(target_arch = "wasm32")]
+mod web_relay;
 
 use async_channel::{Receiver, Sender};
 use cards_core::{Action, GameKind, Seat};
@@ -154,7 +156,10 @@ async fn until_leave(intents: &Receiver<Intent>) {
 
 async fn bind(alpns: Vec<Vec<u8>>) -> Result<iroh::Endpoint, String> {
     let secret = crate::identity::secret_key().map_err(|e| e.to_string())?;
-    iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+    let builder = iroh::Endpoint::builder(iroh::endpoint::presets::N0);
+    #[cfg(target_arch = "wasm32")]
+    let builder = web_relay::configure(builder);
+    builder
         .secret_key(secret)
         .alpns(alpns)
         .transport_config(cards_net::transport::quic_config())

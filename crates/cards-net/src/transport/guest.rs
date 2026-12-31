@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use iroh::endpoint::{Connection, RecvStream, SendStream};
-use iroh::{Endpoint, EndpointId};
+use iroh::{Endpoint, EndpointAddr};
 
 use super::frame::{read_frame, write_frame};
 use super::{ALPN, Directory, NetError};
@@ -13,7 +13,7 @@ const LEAVE_GRACE: Duration = Duration::from_secs(2);
 /// A joined connection to the host, split so sending and receiving can run concurrently.
 #[derive(Debug)]
 pub struct GuestLink {
-    pub host: EndpointId,
+    pub host: EndpointAddr,
     pub sender: GuestSender,
     pub receiver: GuestReceiver,
 }
@@ -71,12 +71,12 @@ pub async fn join(
 /// Joins a host whose endpoint is already known, e.g. after a dropped connection.
 pub async fn rejoin(
     endpoint: &Endpoint,
-    host: EndpointId,
+    host: EndpointAddr,
     code: RoomCode,
     name: &str,
 ) -> Result<GuestLink, NetError> {
     let connection = endpoint
-        .connect(host, ALPN)
+        .connect(host.clone(), ALPN)
         .await
         .map_err(|e| NetError::Connect(e.to_string()))?;
     let (send, recv) = connection
@@ -84,7 +84,7 @@ pub async fn rejoin(
         .await
         .map_err(|e| NetError::Connect(e.to_string()))?;
     let mut sender = GuestSender { connection, send };
-    let proof = code.join_proof(host.as_bytes(), endpoint.id().as_bytes());
+    let proof = code.join_proof(host.id.as_bytes(), endpoint.id().as_bytes());
     sender
         .send(&ToHost::Join {
             name: name.to_string(),

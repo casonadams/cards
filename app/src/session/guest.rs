@@ -3,7 +3,7 @@ use std::time::Duration;
 use async_channel::Receiver;
 use cards_net::transport::{GuestLink, GuestReceiver, NetError, PkarrDirectory, join, rejoin};
 use cards_net::{GuestState, Link, RoomCode, ToGuest, ToHost};
-use iroh::{Endpoint, EndpointId};
+use iroh::{Endpoint, EndpointAddr};
 use nsh_core::prelude::*;
 
 use super::{Command, Controller, Intent, Status, bind, until_leave};
@@ -51,12 +51,12 @@ async fn follow_room(
 ) -> Result<(), String> {
     let directory = PkarrDirectory::new(endpoint).map_err(|e| e.to_string())?;
     let mut state = GuestState::default();
-    let mut host: Option<EndpointId> = None;
+    let mut host: Option<EndpointAddr> = None;
     loop {
         let connecting = async {
-            match host {
+            match &host {
                 None => join(endpoint, &directory, code, name).await,
-                Some(host) => rejoin(endpoint, host, code, name).await,
+                Some(host) => rejoin(endpoint, host.clone(), code, name).await,
             }
         };
         let Some(attempt) = cancellable(intents, connecting).await else {
@@ -68,7 +68,7 @@ async fn follow_room(
             }
             Err(error) => LinkEnd::Lost(Some(error)),
             Ok(link) => {
-                host = Some(link.host);
+                host = Some(link.host.clone());
                 controller.notice.set(None);
                 state.connected();
                 follow(controller, intents, &mut state, link).await?

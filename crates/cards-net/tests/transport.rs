@@ -6,39 +6,37 @@ use cards_net::transport::{
     Directory, GuestLink, HostEvent, HostNet, NetError, join, player_id, rejoin,
 };
 use cards_net::{GuestState, HostSession, Link, Refusal, RoomCode, Stage, ToGuest};
-use iroh::address_lookup::MemoryLookup;
 use iroh::endpoint::presets;
-use iroh::{Endpoint, EndpointId, RelayMode};
+use iroh::{Endpoint, EndpointAddr, RelayMode};
 
 const WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Default)]
 struct MemoryDirectory {
-    rooms: Arc<Mutex<Vec<(RoomCode, EndpointId)>>>,
+    rooms: Arc<Mutex<Vec<(RoomCode, EndpointAddr)>>>,
 }
 
 impl Directory for MemoryDirectory {
-    async fn publish(&self, code: RoomCode, host: EndpointId) -> Result<(), NetError> {
-        self.rooms.lock().unwrap().push((code, host));
+    async fn publish(&self, code: RoomCode, host: &EndpointAddr) -> Result<(), NetError> {
+        self.rooms.lock().unwrap().push((code, host.clone()));
         Ok(())
     }
 
-    async fn resolve(&self, code: RoomCode) -> Result<EndpointId, NetError> {
+    async fn resolve(&self, code: RoomCode) -> Result<EndpointAddr, NetError> {
         let rooms = self.rooms.lock().unwrap();
         rooms
             .iter()
             .rev()
             .find(|(c, _)| *c == code)
-            .map(|(_, host)| *host)
+            .map(|(_, host)| host.clone())
             .ok_or_else(|| NetError::Lookup("no such room".into()))
     }
 }
 
-async fn endpoint(lookup: &MemoryLookup) -> Endpoint {
+async fn endpoint() -> Endpoint {
     Endpoint::builder(presets::Minimal)
         .relay_mode(RelayMode::Disabled)
         .transport_config(cards_net::transport::quic_config())
-        .address_lookup(lookup.clone())
         .bind()
         .await
         .expect("bind")
@@ -74,13 +72,14 @@ async fn next(link: &mut GuestLink, state: &mut GuestState) -> ToGuest {
     message
 }
 
-async fn setup() -> (Host, MemoryDirectory, MemoryLookup, RoomCode) {
-    let lookup = MemoryLookup::new();
-    let host_endpoint = endpoint(&lookup).await;
-    lookup.add_endpoint_info(host_endpoint.addr());
+async fn setup() -> (Host, MemoryDirectory, RoomCode) {
+    let host_endpoint = endpoint().await;
     let directory = MemoryDirectory::default();
     let code = RoomCode::parse("ABC234").unwrap();
-    directory.publish(code, host_endpoint.id()).await.unwrap();
+    directory
+        .publish(code, &host_endpoint.addr())
+        .await
+        .unwrap();
     let session = HostSession::new(
         code,
         player_id(host_endpoint.id()),
@@ -93,13 +92,13 @@ async fn setup() -> (Host, MemoryDirectory, MemoryLookup, RoomCode) {
         net: HostNet::start(host_endpoint),
         session,
     };
-    (host, directory, lookup, code)
+    (host, directory, code)
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_guest_joins_by_code_plays_and_rejoins_after_a_drop() {
-    let (mut host, directory, lookup, code) = setup().await;
-    let guest_endpoint = endpoint(&lookup).await;
+async fn a_guest_joins_and_rejoins_using_only_the_room_address() {
+    let (mut host, directory, code) = setup().await;
+    let guest_endpoint = endpoint().await;
     let mut state = GuestState::default();
 
     let mut link = join(&guest_endpoint, &directory, code, "Alice")
@@ -136,13 +135,13 @@ async fn a_guest_joins_by_code_plays_and_rejoins_after_a_drop() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wrong_code_is_refused_and_the_connection_ends() {
-    let (mut host, directory, lookup, code) = setup().await;
-    let guest_endpoint = endpoint(&lookup).await;
-    let host_id = directory.resolve(code).await.unwrap();
+    let (mut host, directory, code) = setup().await;
+    let guest_endpoint = endpoint().await;
+    let host_addr = directory.resolve(code).await.unwrap();
     let wrong = RoomCode::parse("ZZZ999").unwrap();
     let mut state = GuestState::default();
 
-    let mut link = rejoin(&guest_endpoint, host_id, wrong, "Mallory")
+    let mut link = rejoin(&guest_endpoint, host_addr, wrong, "Mallory")
         .await
         .expect("connect");
     host.pump().await;
@@ -160,11 +159,11 @@ async fn a_wrong_code_is_refused_and_the_connection_ends() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_connection_that_acts_before_joining_is_dropped() {
-    let (host, directory, lookup, code) = setup().await;
-    let guest_endpoint = endpoint(&lookup).await;
-    let host_id = directory.resolve(code).await.unwrap();
+    let (host, directory, code) = setup().await;
+    let guest_endpoint = endpoint().await;
+    let host_addr = directory.resolve(code).await.unwrap();
     let connection = guest_endpoint
-        .connect(host_id, cards_net::transport::ALPN)
+        .connect(host_addr, cards_net::transport::ALPN)
         .await
         .expect("connect");
     let (mut send, mut recv) = connection.open_bi().await.expect("stream");
@@ -184,8 +183,8 @@ async fn a_connection_that_acts_before_joining_is_dropped() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unknown_code_fails_lookup() {
-    let (_host, directory, lookup, _code) = setup().await;
-    let guest_endpoint = endpoint(&lookup).await;
+    let (_host, directory, _code) = setup().await;
+    let guest_endpoint = endpoint().await;
     let missing = RoomCode::parse("QQQ777").unwrap();
     let result = join(&guest_endpoint, &directory, missing, "Alice").await;
     assert!(matches!(result, Err(NetError::Lookup(_))));

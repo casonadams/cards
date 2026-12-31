@@ -13,6 +13,7 @@ use crate::identity;
 
 const AI_THINK: Duration = Duration::from_millis(800);
 const AI_AFTER_TRICK: Duration = Duration::from_millis(2400);
+const RELAY_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub enum Start {
     New {
@@ -38,13 +39,14 @@ pub async fn run(controller: Controller, intents: &Receiver<Intent>, start: Star
 
 async fn open(
     start: Start,
-    net_id: iroh::EndpointId,
+    address: &iroh::EndpointAddr,
     directory: &PkarrDirectory,
 ) -> Result<HostSession, String> {
+    let net_id = address.id;
     match start {
         Start::New { name, kind, seats } => {
             let mut rng = Rng::new(identity::random_u64().map_err(|e| e.to_string())?);
-            let code = claim_code(directory, &mut rng, net_id)
+            let code = claim_code(directory, &mut rng, address)
                 .await
                 .map_err(|e| e.to_string())?;
             HostSession::new(code, player_id(net_id), &name, kind, seats).map_err(host_error)
@@ -64,7 +66,7 @@ async fn open(
                 return Err(host_error(e));
             }
             directory
-                .publish(session.code(), net_id)
+                .publish(session.code(), address)
                 .await
                 .map_err(|e| e.to_string())?;
             Ok(session)
@@ -77,16 +79,17 @@ async fn serve(
     intents: &Receiver<Intent>,
     start: Start,
 ) -> Result<(), String> {
-    let endpoint = bind(vec![ALPN.to_vec()]).await?;
-    let id = endpoint.id();
+    let Some(endpoint) = connect_relay(intents).await? else {
+        return Ok(());
+    };
     let directory = PkarrDirectory::new(&endpoint).map_err(|e| e.to_string())?;
-    let mut session = open(start, id, &directory).await?;
+    let mut session = open(start, &endpoint.addr(), &directory).await?;
     let code = session.code();
+    let net = HostNet::start(endpoint.clone());
     controller.code.set(Some(code));
-    let net = HostNet::start(endpoint);
     let publisher = spawn(async move {
         let mut announced = None;
-        keep_published(&directory, code, id, |failure| match failure {
+        keep_published(&directory, code, &endpoint, |failure| match failure {
             Some(e) => {
                 let message = e.to_string();
                 announced = Some(message.clone());
@@ -131,6 +134,36 @@ async fn serve(
     publisher.cancel();
     net.shutdown().await;
     closed
+}
+
+async fn connect_relay(intents: &Receiver<Intent>) -> Result<Option<iroh::Endpoint>, String> {
+    let endpoint = bind(vec![ALPN.to_vec()]).await?;
+    let ready = n0_future::future::race(
+        async {
+            endpoint.online().await;
+            Ok(true)
+        },
+        n0_future::future::race(
+            async {
+                until_leave(intents).await;
+                Ok(false)
+            },
+            async {
+                timer(RELAY_TIMEOUT).await;
+                Err(
+                    "Could not connect to a game relay. Check your connection and try again."
+                        .into(),
+                )
+            },
+        ),
+    )
+    .await;
+    if ready == Ok(true) {
+        Ok(Some(endpoint))
+    } else {
+        endpoint.close().await;
+        ready.map(|_| None)
+    }
 }
 
 enum Exit {

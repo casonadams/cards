@@ -29,6 +29,8 @@ pub fn refusal(refusal: Refusal) -> &'static str {
     }
 }
 
+pub(super) const HOST_ENDED_TABLE: &str = "The host ended this table.";
+
 pub fn status(status: &Status) -> Option<String> {
     match status {
         Status::Idle | Status::Online => None,
@@ -40,7 +42,7 @@ pub fn status(status: &Status) -> Option<String> {
             "The host is away. The game is paused until they return (retry {attempt})."
         )),
         Status::Refused(r) => Some(refusal(*r).into()),
-        Status::Closed => Some("The host ended this table.".into()),
+        Status::Closed => Some(HOST_ENDED_TABLE.into()),
         Status::Failed(message) => Some(message.clone()),
     }
 }

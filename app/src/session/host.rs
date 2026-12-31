@@ -117,10 +117,13 @@ async fn serve(
         &mut saved,
     )
     .await;
+    publisher.cancel();
     let closed = match outcome {
         Ok(Exit::End) => {
             identity::forget_host();
-            send(&net, session.close())
+            net.finish(session.close())
+                .await
+                .map_err(|e| format!("could not encode a message: {e:?}"))
         }
         Ok(Exit::Pause) => {
             save(controller, &session);
@@ -131,7 +134,6 @@ async fn serve(
             Err(message)
         }
     };
-    publisher.cancel();
     net.shutdown().await;
     closed
 }

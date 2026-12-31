@@ -16,6 +16,7 @@ use crate::protocol::{FrameError, PlayerId, ToGuest, ToHost, decode, encode};
 const MAX_PEERS: usize = 16;
 /// Time a new connection gets to send a valid `Join`.
 const JOIN_TIMEOUT: Duration = Duration::from_secs(10);
+const CLOSE_GRACE: Duration = Duration::from_secs(2);
 /// Undelivered frames per guest before the guest is dropped (it rejoins and resyncs).
 const OUTBOX_LIMIT: usize = 32;
 /// Guest messages buffered for the session owner before readers wait.
@@ -29,7 +30,10 @@ pub enum HostEvent {
 
 enum Outgoing {
     Frame(Vec<u8>),
-    FinalFrame(Vec<u8>),
+    FinalFrame {
+        frame: Vec<u8>,
+        pending: Option<Sender<()>>,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -130,10 +134,11 @@ impl GuestHandler {
             while let Ok(outgoing) = outbox.recv().await {
                 match outgoing {
                     Outgoing::Frame(frame) => write_frame(&mut send, &frame).await?,
-                    Outgoing::FinalFrame(frame) => {
+                    Outgoing::FinalFrame { frame, pending } => {
                         write_frame(&mut send, &frame).await?;
                         let _ = send.finish();
                         let _ = send.stopped().await;
+                        drop(pending);
                         break;
                     }
                 }
@@ -185,14 +190,43 @@ impl HostNet {
     }
 
     pub fn deliver(&self, deliveries: Vec<Delivery>) -> Result<(), FrameError> {
+        self.deliver_frames(deliveries, None)
+    }
+
+    fn deliver_frames(
+        &self,
+        deliveries: Vec<Delivery>,
+        pending: Option<&Sender<()>>,
+    ) -> Result<(), FrameError> {
         for delivery in deliveries {
             let frame = encode(&delivery.message)?;
             let outgoing = match delivery.message {
-                ToGuest::Refused(_) | ToGuest::Closed => Outgoing::FinalFrame(frame),
+                ToGuest::Refused(_) | ToGuest::Closed => Outgoing::FinalFrame {
+                    frame,
+                    pending: pending.cloned(),
+                },
                 ToGuest::Snapshot(_) | ToGuest::Rejected(_) => Outgoing::Frame(frame),
             };
             self.peers.send(delivery.to, outgoing);
         }
+        Ok(())
+    }
+
+    /// Queues the closing frames and gives connected guests time to acknowledge them.
+    pub async fn finish(&self, deliveries: Vec<Delivery>) -> Result<(), FrameError> {
+        if deliveries.is_empty() {
+            return Ok(());
+        }
+        let (pending, drained) = async_channel::bounded(1);
+        self.deliver_frames(deliveries, Some(&pending))?;
+        drop(pending);
+        n0_future::future::race(
+            async {
+                let _ = drained.recv().await;
+            },
+            n0_future::time::sleep(CLOSE_GRACE),
+        )
+        .await;
         Ok(())
     }
 

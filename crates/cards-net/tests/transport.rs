@@ -134,6 +134,26 @@ async fn a_guest_joins_and_rejoins_using_only_the_room_address() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn guests_receive_table_closure_before_host_shutdown() {
+    let (mut host, directory, code) = setup().await;
+    let guest_endpoint = endpoint().await;
+    let mut link = join(&guest_endpoint, &directory, code, "Alice")
+        .await
+        .expect("join");
+    let mut state = GuestState::default();
+    host.pump().await;
+    next(&mut link, &mut state).await;
+
+    let closing = async {
+        host.net.finish(host.session.close()).await.unwrap();
+        host.net.shutdown().await;
+    };
+    let (_, message) = tokio::join!(closing, next(&mut link, &mut state));
+    assert_eq!(message, ToGuest::Closed);
+    assert!(!state.should_reconnect());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_wrong_code_is_refused_and_the_connection_ends() {
     let (mut host, directory, code) = setup().await;
     let guest_endpoint = endpoint().await;
